@@ -22,12 +22,14 @@
 
 namespace OCC::Wizard {
 
-OAuth2AuthenticationStrategy::OAuth2AuthenticationStrategy(
-    const QString &token, const QString &refreshToken, const QVariantMap &dynamicRegistrationData, const IdToken &idToken)
+OAuth2AuthenticationStrategy::OAuth2AuthenticationStrategy(const QString &token, const QString &refreshToken, const QVariantMap &dynamicRegistrationData,
+    const IdToken &idToken, const QUrl &authEndpoint, const QUrl &tokenEndpoint)
     : _token(token)
     , _refreshToken(refreshToken)
     , _dynamicRegistrationData(dynamicRegistrationData)
     , _idToken(idToken)
+    , _authEndpoint(authEndpoint)
+    , _tokenEndpoint(tokenEndpoint)
 {
 }
 
@@ -55,6 +57,16 @@ const QVariantMap &OAuth2AuthenticationStrategy::dynamicRegistrationData() const
 const IdToken &OAuth2AuthenticationStrategy::idToken() const
 {
     return _idToken;
+}
+
+const QUrl &OAuth2AuthenticationStrategy::authEndpoint() const
+{
+    return _authEndpoint;
+}
+
+const QUrl &OAuth2AuthenticationStrategy::tokenEndpoint() const
+{
+    return _tokenEndpoint;
 }
 
 SetupWizardAccountBuilder::SetupWizardAccountBuilder() = default;
@@ -90,11 +102,12 @@ AccountPtr SetupWizardAccountBuilder::build() const
     // TODO: perhaps _authenticationStrategy->setUpAccountPtr(...) would be more elegant? no need for getters then
     newAccountPtr->setCredentials(_authenticationStrategy->makeCreds());
     newAccountPtr->credentials()->persist();
-    OAuth::persist(newAccountPtr, _authenticationStrategy->dynamicRegistrationData(), _authenticationStrategy->idToken());
+    OAuth::persist(newAccountPtr, _authenticationStrategy->dynamicRegistrationData(), _authenticationStrategy->idToken(),
+        _authenticationStrategy->authEndpoint(), _authenticationStrategy->tokenEndpoint());
 
     newAccountPtr->setDavDisplayName(_displayName);
 
-    newAccountPtr->addApprovedCerts({ _customTrustedCaCertificates.begin(), _customTrustedCaCertificates.end() });
+    newAccountPtr->addApprovedCerts({_customTrustedCaCertificates.begin(), _customTrustedCaCertificates.end()});
 
     if (!_defaultSyncTargetDir.isEmpty()) {
         newAccountPtr->setDefaultSyncRoot(_defaultSyncTargetDir);

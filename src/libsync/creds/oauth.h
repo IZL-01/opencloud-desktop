@@ -79,7 +79,11 @@ public:
     QString clientId() const;
     QString clientSecret() const;
 
-    static void persist(const AccountPtr &accountPtr, const QVariantMap &dynamicRegistrationData, const IdToken &idToken);
+    QUrl authEndpoint() const;
+    QUrl tokenEndpoint() const;
+
+    static void persist(const AccountPtr &accountPtr, const QVariantMap &dynamicRegistrationData, const IdToken &idToken, const QUrl &authEndpoint = QUrl(),
+        const QUrl &tokenEndpoint = QUrl());
 
 Q_SIGNALS:
     /**
@@ -117,6 +121,10 @@ protected:
 
     QNetworkReply *postTokenRequest(QUrlQuery &&queryItems);
 
+    bool _wellKnownFinished = false;
+    QUrl _authEndpoint;
+    QUrl _tokenEndpoint;
+
 
 private:
     void finalize(const QPointer<QTcpSocket> &socket, const QString &accessToken, const QString &refreshToken, const QUrl &messageUrl);
@@ -124,10 +132,6 @@ private:
     QByteArray generateRandomString(size_t size) const;
 
     QTcpServer _server;
-    bool _wellKnownFinished = false;
-
-    QUrl _authEndpoint;
-    QUrl _tokenEndpoint;
     QByteArray _pkceCodeVerifier;
     QByteArray _state;
 
@@ -139,8 +143,8 @@ private:
 
 /**
  * This variant of OAuth uses an account's network access manager etc.
- * Instead of relying on the user to provide a working server URL, a CheckServerJob is run upon start(), which also stores the fetched cookies in the account's state.
- * Furthermore, it takes care of storing and loading the dynamic registration data in the account's credentials manager.
+ * Instead of relying on the user to provide a working server URL, a CheckServerJob is run upon start(), which also stores the fetched cookies in the account's
+ * state. Furthermore, it takes care of storing and loading the dynamic registration data in the account's credentials manager.
  */
 class OPENCLOUD_SYNC_EXPORT AccountBasedOAuth : public OAuth
 {

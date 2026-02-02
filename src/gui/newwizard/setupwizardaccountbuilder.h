@@ -24,8 +24,8 @@ namespace OCC::Wizard {
 class OAuth2AuthenticationStrategy
 {
 public:
-    explicit OAuth2AuthenticationStrategy(
-        const QString &token, const QString &refreshToken, const QVariantMap &dynamicRegistrationData, const IdToken &idToken);
+    explicit OAuth2AuthenticationStrategy(const QString &token, const QString &refreshToken, const QVariantMap &dynamicRegistrationData, const IdToken &idToken,
+        const QUrl &authEndpoint = QUrl(), const QUrl &tokenEndpoint = QUrl());
 
     HttpCredentialsGui *makeCreds();
 
@@ -36,6 +36,8 @@ public:
 
     const QVariantMap &dynamicRegistrationData() const;
     const IdToken &idToken() const;
+    const QUrl &authEndpoint() const;
+    const QUrl &tokenEndpoint() const;
 
 
 private:
@@ -44,6 +46,8 @@ private:
 
     const QVariantMap _dynamicRegistrationData;
     const IdToken _idToken;
+    const QUrl _authEndpoint;
+    const QUrl _tokenEndpoint;
 };
 
 /**

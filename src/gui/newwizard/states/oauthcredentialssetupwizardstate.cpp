@@ -43,8 +43,8 @@ OAuthCredentialsSetupWizardState::OAuthCredentialsSetupWizardState(SetupWizardCo
             oAuth->deleteLater();
             switch (result) {
             case OAuth::Result::LoggedIn: {
-                _context->accountBuilder().setAuthenticationStrategy(
-                    std::make_unique<OAuth2AuthenticationStrategy>(token, refreshToken, oAuth->dynamicRegistrationData(), oAuth->idToken()));
+                _context->accountBuilder().setAuthenticationStrategy(std::make_unique<OAuth2AuthenticationStrategy>(
+                    token, refreshToken, oAuth->dynamicRegistrationData(), oAuth->idToken(), oAuth->authEndpoint(), oAuth->tokenEndpoint()));
                 Q_EMIT evaluationSuccessful();
                 break;
             }

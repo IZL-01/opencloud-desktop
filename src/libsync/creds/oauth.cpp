@@ -101,6 +101,12 @@ QString idTokenC()
     return QStringLiteral("oauth/id_token");
 }
 
+QString oauthEndpointsC()
+{
+    // Using a different prefix so it doesn't get cleared with oauth/ credentials on logout
+    return QStringLiteral("oidc_endpoints");
+}
+
 QVariant getRequiredField(const QVariantMap &json, const QString &s, QString *error)
 {
     const auto out = json.constFind(s);
@@ -111,7 +117,8 @@ QVariant getRequiredField(const QVariantMap &json, const QString &s, QString *er
     return *out;
 }
 
-void httpReplyAndClose(const QPointer<QTcpSocket> &socket, const QString &code, const QString &title, const QString &body = {}, const QStringList &additionalHeader = {})
+void httpReplyAndClose(
+    const QPointer<QTcpSocket> &socket, const QString &code, const QString &title, const QString &body = {}, const QStringList &additionalHeader = {})
 {
     if (!socket) {
         return; // socket can have been deleted if the browser was closed
@@ -294,7 +301,7 @@ void OAuth::startAuthentication()
             QObject::connect(socket.data(), &QTcpSocket::disconnected, socket.data(), &QTcpSocket::deleteLater);
 
             QObject::connect(socket.data(), &QIODevice::readyRead, this, [this, socket] {
-                const QByteArray peek = socket->peek(qMin(socket->bytesAvailable(), 4000LL)); //The code should always be within the first 4K
+                const QByteArray peek = socket->peek(qMin(socket->bytesAvailable(), 4000LL)); // The code should always be within the first 4K
 
                 // wait until we find a \n
                 if (!peek.contains('\n')) {
@@ -348,8 +355,7 @@ void OAuth::startAuthentication()
                             socket, QStringLiteral("500 Internal Server Error"), tr("Login Error"), tr("<h1>Login Error</h1><p>%1</p>").arg(errorReason));
                         Q_EMIT result(Error);
                     };
-                    if (reply->error() != QNetworkReply::NoError || jsonParseError.error != QJsonParseError::NoError
-                        || !fieldsError.isEmpty()
+                    if (reply->error() != QNetworkReply::NoError || jsonParseError.error != QJsonParseError::NoError || !fieldsError.isEmpty()
                         || tokenType != QLatin1String("bearer")) {
                         // do we have error message suitable for users?
                         QString errorReason = data[QStringLiteral("error_description")].toString();
@@ -452,8 +458,8 @@ QUrl OAuth::authorisationLink() const
     Q_ASSERT(_wellKnownFinished);
     Q_ASSERT(_authEndpoint.isValid());
 
-    const QByteArray code_challenge = QCryptographicHash::hash(_pkceCodeVerifier, QCryptographicHash::Sha256)
-                                          .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+    const QByteArray code_challenge =
+        QCryptographicHash::hash(_pkceCodeVerifier, QCryptographicHash::Sha256).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
     QUrlQuery query{
         {QStringLiteral("response_type"), QStringLiteral("code")},
         {QStringLiteral("client_id"), _clientId},
@@ -481,7 +487,18 @@ QString OAuth::clientSecret() const
     return _clientSecret;
 }
 
-void OAuth::persist(const OCC::AccountPtr &accountPtr, const QVariantMap &dynamicRegistrationData, const IdToken &idToken)
+QUrl OAuth::authEndpoint() const
+{
+    return _authEndpoint;
+}
+
+QUrl OAuth::tokenEndpoint() const
+{
+    return _tokenEndpoint;
+}
+
+void OAuth::persist(
+    const OCC::AccountPtr &accountPtr, const QVariantMap &dynamicRegistrationData, const IdToken &idToken, const QUrl &authEndpoint, const QUrl &tokenEndpoint)
 {
     if (!dynamicRegistrationData.isEmpty()) {
         accountPtr->credentialManager()->set(dynamicRegistrationDataC(), dynamicRegistrationData);
@@ -492,6 +509,15 @@ void OAuth::persist(const OCC::AccountPtr &accountPtr, const QVariantMap &dynami
         accountPtr->credentialManager()->set(idTokenC(), idToken.toJson());
     } else {
         accountPtr->credentialManager()->clear(idTokenC());
+    }
+    if (authEndpoint.isValid() && tokenEndpoint.isValid()) {
+        QVariantMap endpoints;
+        endpoints[QStringLiteral("authorization_endpoint")] = authEndpoint.toString();
+        endpoints[QStringLiteral("token_endpoint")] = tokenEndpoint.toString();
+        accountPtr->credentialManager()->set(oauthEndpointsC(), endpoints);
+        qCDebug(lcOauth) << u"stored OAuth endpoints:" << authEndpoint << tokenEndpoint;
+    } else {
+        accountPtr->credentialManager()->clear(oauthEndpointsC());
     }
 }
 
@@ -525,6 +551,13 @@ void OAuth::updateDynamicRegistration()
 
 void OAuth::fetchWellKnown()
 {
+    // If we already have valid endpoints and finished flag is set, skip fetching
+    if (_wellKnownFinished && _authEndpoint.isValid() && _tokenEndpoint.isValid()) {
+        qCDebug(lcOauth) << u"endpoints already available, skipping .well-known fetch";
+        Q_EMIT fetchWellKnownFinished();
+        return;
+    }
+
     const QPair<QString, QString> urls = Theme::instance()->oauthOverrideAuthUrl();
 
     if (!urls.first.isNull()) {
@@ -621,7 +654,7 @@ bool isUrlValid(const QUrl &url)
     // the following allowlist contains URL schemes accepted as valid
     // OAuth 2.0 URLs must be HTTPS to be in compliance with the specification
     // for unit tests, we also permit the nonexisting oauthtest scheme
-    const QStringList allowedSchemes({ QStringLiteral("https"), QStringLiteral("oauthtest") });
+    const QStringList allowedSchemes({QStringLiteral("https"), QStringLiteral("oauthtest")});
     return allowedSchemes.contains(url.scheme());
 }
 
@@ -649,7 +682,7 @@ AccountBasedOAuth::AccountBasedOAuth(AccountPtr account, QObject *parent)
 {
     connect(this, &AccountBasedOAuth::result, this, [account, this](OAuth::Result result, const QString &, const QString &) {
         if (result == OAuth::LoggedIn) {
-            persist(account, dynamicRegistrationData(), idToken());
+            persist(account, dynamicRegistrationData(), idToken(), authEndpoint(), tokenEndpoint());
         }
     });
 }
@@ -708,7 +741,24 @@ void AccountBasedOAuth::restore()
             logCredentialsJobResult(credentialsJob);
 
             _dynamicRegistrationData = credentialsJob->data().value<QVariantMap>();
-            Q_EMIT restored(QPrivateSignal());
+
+            // Load stored OAuth endpoints if available
+            auto endpointsJob = _account->credentialManager()->get(oauthEndpointsC());
+            connect(endpointsJob, &CredentialJob::finished, this, [this, endpointsJob] {
+                if (endpointsJob->error() == QKeychain::NoError) {
+                    const QVariantMap endpoints = endpointsJob->data().value<QVariantMap>();
+                    const QString authEndpointStr = endpoints.value(QStringLiteral("authorization_endpoint")).toString();
+                    const QString tokenEndpointStr = endpoints.value(QStringLiteral("token_endpoint")).toString();
+
+                    if (!authEndpointStr.isEmpty() && !tokenEndpointStr.isEmpty()) {
+                        _authEndpoint = QUrl(authEndpointStr);
+                        _tokenEndpoint = QUrl(tokenEndpointStr);
+                        _wellKnownFinished = true;
+                        qCDebug(lcOauth) << u"restored OAuth endpoints from credentials:" << _authEndpoint << _tokenEndpoint;
+                    }
+                }
+                Q_EMIT restored(QPrivateSignal());
+            });
         });
     });
 }
